@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -124,7 +125,7 @@ func getPower(dev *testdevice.Device) ([]*schemas.Power, error) {
 	return power, nil
 }
 
-func getPowerSupplies(dev *testdevice.Device) ([]*schemas.PowerSupply, error) {
+func getPowerSupplies(dev *testdevice.Device) ([]*schemas.PowerSupplyUnit, error) {
 	chassis, err := dev.RedfishService().Chassis()
 	if err != nil {
 		return nil, fmt.Errorf("redfish chassis query failed: %w", err)
@@ -134,7 +135,7 @@ func getPowerSupplies(dev *testdevice.Device) ([]*schemas.PowerSupply, error) {
 		return nil, errNoChassis
 	}
 
-	power := make([]*schemas.PowerSupply, 0)
+	power := make([]*schemas.PowerSupplyUnit, 0)
 
 	for _, c := range chassis {
 		pss, err := c.PowerSubsystem()
@@ -212,14 +213,24 @@ func testRedfishCheckPowerSupplyInformation(dev *testdevice.Device, cfg *configu
 					errNameMismatch, psu.SerialNumber, expPSU.SerialNumber), nil
 			}
 
-			if *psu.EfficiencyPercent != expPSU.EfficiencyPercent {
-				return false, fmt.Errorf("%w: power supplied efficiency percent: %f does not match config efficiency percent: %f",
-					errNameMismatch, *psu.EfficiencyPercent, expPSU.EfficiencyPercent), nil
+			if !hasEfficiencyRating(psu, expPSU.EfficiencyPercent) {
+				return false, fmt.Errorf("%w: power supply %s has no efficiency rating of %f percent",
+					errNameMismatch, psu.Name, expPSU.EfficiencyPercent), nil
 			}
 		}
 	}
 
 	return true, nil, nil
+}
+
+func hasEfficiencyRating(psu *schemas.PowerSupplyUnit, want float64) bool {
+	for _, rating := range psu.EfficiencyRatings {
+		if rating.EfficiencyPercent != nil && *rating.EfficiencyPercent == want {
+			return true
+		}
+	}
+
+	return false
 }
 
 var (
@@ -523,18 +534,26 @@ func testRedfishMemory(dev *testdevice.Device, cfg *configuration.Config) (
 				m.SerialNumber, cfg.Dimms.SerialNumber), nil
 		}
 
-		if *m.CapacityMiB != cfg.Dimms.Capacity {
-			return false, fmt.Errorf("%w: dimm capacity: have: %d, want: %d", errDimmPropertyMismatch,
-				m.CapacityMiB, cfg.Dimms.Capacity), nil
+		if m.CapacityMiB == nil || *m.CapacityMiB != cfg.Dimms.Capacity {
+			return false, fmt.Errorf("%w: dimm capacity: have: %s, want: %d", errDimmPropertyMismatch,
+				formatOptionalInt(m.CapacityMiB), cfg.Dimms.Capacity), nil
 		}
 
-		if *m.OperatingSpeedMhz != cfg.Dimms.OperatingSpeedMHz {
-			return false, fmt.Errorf("%w: dimm operating speed: have: %d, want: %d", errDimmPropertyMismatch,
-				m.OperatingSpeedMhz, cfg.Dimms.OperatingSpeedMHz), nil
+		if m.OperatingSpeedMhz == nil || *m.OperatingSpeedMhz != cfg.Dimms.OperatingSpeedMHz {
+			return false, fmt.Errorf("%w: dimm operating speed: have: %s, want: %d", errDimmPropertyMismatch,
+				formatOptionalInt(m.OperatingSpeedMhz), cfg.Dimms.OperatingSpeedMHz), nil
 		}
 	}
 
 	return true, nil, nil
+}
+
+func formatOptionalInt(v *int) string {
+	if v == nil {
+		return "unset"
+	}
+
+	return strconv.Itoa(*v)
 }
 
 var (
