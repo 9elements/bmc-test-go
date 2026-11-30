@@ -90,6 +90,8 @@ linters:
     - dogsled
     - funlen
     - godot
+    # Deprecated, replaced by gomodguard_v2
+    - gomodguard
     - lll
     - nlreturn
     - noctx
